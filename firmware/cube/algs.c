@@ -180,12 +180,24 @@ static const alg_t ALGS[] = {
     {ALG_PAT, "TETRIS", "L R F B U' D' L' R'", 0},
     {ALG_PAT, "ANACONDA", "L U B' U' R L' B R' F B' D R D' F'", 0},
     {ALG_PAT, "CROSSES AND STRIPES", "U2 R2 L2 U2 R2 L2", 0},
+
+    /* ---- the yellow cross by the six-move, one shape a card: the beginner's F R U R' U' F' again and again,
+     * then the other six-move F U R U' R' F' and the two left-handed mirrors (each with the U turn its hold needs;
+     * found by a search for the fewest six-moves, then the fewest U turns). Line -> cross, L -> line, dot -> L for
+     * the first; L -> cross, line -> L, dot -> line for the second */
+    {ALG_YCROSS, "LINE", "F R U R' U' F'",
+     "F U R U' R' F' F U R U' R' F'|F' L' U' L U F|F' U' L' U L F F' U' L' U L F"},
+    {ALG_YCROSS, "L", "F R U R' U' F' F R U R' U' F'",
+     "F U R U' R' F'|U F' L' U' L U F F' L' U' L U F|U F' U' L' U L F"},
+    {ALG_YCROSS, "DOT", "F R U R' U' F' U2 F R U R' U' F' F R U R' U' F'",
+     "F U R U' R' F' U F U R U' R' F' F U R U' R' F'|F' L' U' L U F U2 F' L' U' L U F F' L' U' L U F|"
+     "F' U' L' U L F U F' U' L' U L F F' U' L' U L F"},
 };
 
 #define NALGS ((int)(sizeof ALGS / sizeof ALGS[0]))
 static const char *const SET_NAME[ALG_SETS] = {"LAYER BY LAYER", "2-LOOK OLL", "2-LOOK PLL", "OLL", "PLL", "F2L",
-                                              "CROSS", "PATTERNS"};
-static const char *const SET_SHORT[ALG_SETS] = {"LBL", "2LOOK OLL", "2LOOK PLL", "OLL", "PLL", "F2L", "CROSS", "PATTERN"};
+                                              "CROSS", "PATTERNS", "YELLOW CROSS"};
+static const char *const SET_SHORT[ALG_SETS] = {"LBL", "2LOOK OLL", "2LOOK PLL", "OLL", "PLL", "F2L", "CROSS", "PATTERN", "Y CROSS"};
 
 int alg_total(void) { return NALGS; }
 const alg_t *alg_get(int i) { return &ALGS[i < 0 || i >= NALGS ? 0 : i]; }
@@ -346,6 +358,7 @@ int alg_goal_met(int i, const cube_t *c)
         return k == 8;
     }
     case ALG_PAT: return 1;
+    case ALG_YCROSS: return cube_f2l_solved(&u) && alg_edge_shape(&u) == ES_CROSS;   /* the corners: any way */
     case ALG_PLL2:
         if (alg_pos(i) < 2) return cube_f2l_solved(&u) && alg_ll_oriented(&u) && corners_placed(&u);
         return cube_solved_turn(&u);
@@ -454,6 +467,7 @@ typedef struct {
 #define GRP(set, name, a) {set, name, a, (uint8_t)sizeof a}
 static const alg_group_t GROUPS[] = {
     {ALG_LBL, "BEGINNER: LAYER BY LAYER", 0, 0},
+    {ALG_YCROSS, "BEGINNER: YELLOW CROSS", 0, 0},
     {ALG_CROSS, "1 CROSS", 0, 0},
     {ALG_F2L, "2 F2L", 0, 0},
     {ALG_OLL2, "3 OLL: 2-LOOK", 0, 0},
@@ -554,4 +568,71 @@ int alg_learn_order(int set, uint8_t *out)
         out[j] = t;
     }
     return n;
+}
+
+/* ------------------------------------------------------- the six-move --- */
+int alg_edge_shape(const cube_t *c)
+{
+    int b = c->f[1] == c->f[4], r = c->f[5] == c->f[4], f = c->f[7] == c->f[4], l = c->f[3] == c->f[4];
+    switch (b + r + f + l) {
+    case 0: return ES_DOT;
+    case 4: return ES_CROSS;
+    case 2:
+        if (l && r) return ES_LINE_LR;
+        if (b && f) return ES_LINE_FB;
+        return b ? (l ? ES_L_BL : ES_L_BR) : (r ? ES_L_FR : ES_L_FL);
+    default: return ES_DOT;              /* (one or three: not a state a real cube comes to) */
+    }
+}
+
+const char *alg_edge_name(int es)
+{
+    return es == ES_DOT ? "DOT" : es == ES_CROSS ? "CROSS" : es <= ES_LINE_FB ? "LINE" : "L";
+}
+
+const char *alg_hold_name(int es)
+{
+    static const char *const N[8] = {"ANY WAY", "LINE LEFT-RIGHT", "LINE FRONT-BACK", "L BACK-LEFT", "L BACK-RIGHT",
+                                     "L FRONT-RIGHT", "L FRONT-LEFT", "DONE"};
+    return N[es & 7];
+}
+
+int alg_route(int i, int k, uint8_t *es)
+{
+    uint8_t m[ALG_MAX];
+    int n = alg_form(i, k, m), j = 0, fs = 0, out = 0;
+    cube_t c;
+    if (n < 0 || alg_case(i, &c, 0) < 0) return 0;
+    for (; j < n && MV_BASE(m[j]) == MB_U; j++) cube_move(&c, m[j]);   /* the hold */
+    es[out++] = (uint8_t)alg_edge_shape(&c);
+    for (; j < n; j++) {
+        cube_move(&c, m[j]);
+        if (MV_BASE(m[j]) == MB_F || MV_BASE(m[j]) == MB_f)
+            if (++fs % 2 == 0 && out < ALG_ROUTE_MAX) es[out++] = (uint8_t)alg_edge_shape(&c);
+    }
+    return out;
+}
+
+int alg_held(int i, int k, int auf, uint8_t *out)
+{
+    static const uint8_t TRY[4] = {0, 1, 3, 2};   /* the fewest turns first: a dot goes any way, a line two */
+    uint8_t m[ALG_MAX];
+    int n = alg_form(i, k, m), j = 0, lead = 0, u = 0, t, o = 0;
+    if (n < 0) return -1;
+    for (; j < n && MV_BASE(m[j]) == MB_U; j++) lead = (lead + MV_TURNS(m[j])) & 3;
+    u = (lead + 4 - (auf & 3)) & 3;      /* the turn the formula's own hold asks for */
+    for (t = 0; t < 4; t++) {            /* (or a smaller one that makes it too) */
+        cube_t c;
+        int x;
+        alg_case(i, &c, auf);
+        if (TRY[t]) cube_move(&c, MV(MB_U, TRY[t]));
+        for (x = j; x < n; x++) cube_move(&c, m[x]);
+        if (alg_goal_met(i, &c)) {
+            u = TRY[t];
+            break;
+        }
+    }
+    if (u) out[o++] = MV(MB_U, u);
+    for (; j < n; j++) out[o++] = m[j];
+    return o;
 }

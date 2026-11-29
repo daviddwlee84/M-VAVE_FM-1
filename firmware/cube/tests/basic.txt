@@ -5,7 +5,7 @@
 wait 600
 shot boot.png
 expect page 1
-expect algs 159
+expect algs 162
 expect scr_type 0
 expect inspect 1
 expect scr_n >15
@@ -274,10 +274,29 @@ expect page 3
 expect alg_list 1
 expect alg_set 0
 shot algs_list.png
-# (the groups in solving order: 0 LBL, 1 CROSS, 2 F2L, 3 2-look OLL, 4..18 OLL by shape, 19 2-look PLL, 20..24 PLL
-# by kind, 25 patterns; T is the first of 22, PLL side swaps)
+# (the groups in solving order: 0 LBL, 1 yellow cross, 2 CROSS, 3 F2L, 4 2-look OLL, 5..19 OLL by shape, 20 2-look
+# PLL, 21..25 PLL by kind, 26 patterns; T is the first of 23, PLL side swaps)
+# ---- the yellow cross by the six-move: L, the beginner's way (twice), then the other six-move (once)
+turn SELECT 1
+expect alg_set 1
+tap PLAY
+turn PRESET 1
+expect alg_forms 4
+shot algs_ycross_l.png
+turn ALGO 1
+expect alg_form 1
+shot algs_ycross_l2.png
+turn ALGO 3
+expect alg_form 0
+turn PRESET 1
+shot algs_ycross_dot.png
+tap PLAY
+wait 15000
+expect playing 0
+tap REC
+expect alg_list 1
 turn SELECT 22
-expect alg_set 22
+expect alg_set 23
 shot algs_list_pll.png
 tap PLAY
 expect alg_list 0
@@ -323,7 +342,7 @@ expect playing 0
 tap REC
 expect alg_list 1
 turn SELECT -18
-expect alg_set 4
+expect alg_set 5
 tap PLAY
 turn PRESET 6
 shot algs_oll27.png
@@ -331,8 +350,8 @@ turn SELECT -2
 shot algs_f2l.png
 turn SELECT -1
 shot algs_cross.png
-turn SELECT -2
-expect alg_set 25
+turn SELECT -3
+expect alg_set 26
 shot algs_pattern.png
 turn PRESET 3
 shot algs_superflip.png
@@ -346,7 +365,7 @@ tap HOME
 turn SELECT 1
 tap PLAY
 expect page 4
-turn SELECT 4
+turn SELECT 5
 expect d_state 0
 shot drill_setup.png
 tap PLAY
@@ -410,7 +429,7 @@ tap HOME
 tap PLAY
 turn K1 2
 expect d_state 0
-turn SELECT -4
+turn SELECT -5
 tap PLAY
 tap PLAY
 tap PLAY
@@ -464,6 +483,39 @@ expect d_pick_right 1
 wait 100
 shot drill_choose_answer.png
 tap PLAY
+
+# ---- the yellow cross: CHOOSE wants the hold as well; on the virtual cube the lit keys make the cross
+tap HOME
+tap PLAY
+turn SELECT 1
+expect drill_set 8
+tap PLAY
+tap PLAY
+tap PLAY
+tap PLAY
+expect d_state 1
+shot drill_ycross_choose.png
+expect d_pick_right 1
+wait 100
+shot drill_ycross_choose_answer.png
+tap PLAY
+tap HOME
+tap PLAY
+turn K1 -1
+expect drill_mode 2
+tap PLAY
+tap PLAY
+tap PLAY
+tap PLAY
+expect d_state 1
+shot drill_ycross_virtual.png
+expect d_follow_all 1
+wait 100
+shot drill_ycross_virtual_done.png
+tap PLAY
+tap HOME
+tap PLAY
+turn K1 1
 
 # ---- DRILL A TO B: two cubes, four ways between them; look around with K1..K4 first
 tap HOME

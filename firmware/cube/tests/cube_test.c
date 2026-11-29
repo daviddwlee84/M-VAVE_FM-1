@@ -412,6 +412,63 @@ static void test_freq(void)              /* every last-layer state counted: alg_
     }
 }
 
+static void route_is(int card, int form, const char *want, const char *hold)
+{
+    uint8_t es[ALG_ROUTE_MAX];
+    char got[64] = "";
+    int i = alg_index(ALG_YCROSS, card), n = alg_route(i, form, es), j;
+    for (j = 0; j < n; j++) {
+        if (j) strcat(got, ">");
+        strcat(got, alg_edge_name(es[j]));
+    }
+    CHECK(!strcmp(got, want), "%s formula %d: route %s, want %s", alg_get(i)->name, form + 1, got, want);
+    CHECK(n && !strcmp(alg_hold_name(es[0]), hold), "%s formula %d: hold %s, want %s", alg_get(i)->name, form + 1,
+          n ? alg_hold_name(es[0]) : "-", hold);
+}
+
+static void test_ycross(void)            /* the six-move cards: routes, holds, every formula from every turn */
+{
+    int i, k, a;
+    CHECK(alg_count(ALG_YCROSS) == 3, "yellow cross %d", alg_count(ALG_YCROSS));
+    route_is(0, 0, "LINE>CROSS", "LINE LEFT-RIGHT");
+    route_is(0, 1, "LINE>L>CROSS", "LINE LEFT-RIGHT");
+    route_is(0, 2, "LINE>CROSS", "LINE LEFT-RIGHT");
+    route_is(1, 0, "L>LINE>CROSS", "L BACK-LEFT");
+    route_is(1, 1, "L>CROSS", "L BACK-LEFT");
+    route_is(1, 2, "L>LINE>CROSS", "L BACK-RIGHT");
+    route_is(1, 3, "L>CROSS", "L BACK-RIGHT");
+    route_is(2, 0, "DOT>L>LINE>CROSS", "ANY WAY");
+    route_is(2, 1, "DOT>LINE>L>CROSS", "ANY WAY");
+    for (k = 0; k < alg_count(ALG_YCROSS); k++) {
+        cube_t c;
+        i = alg_index(ALG_YCROSS, k);
+        alg_case(i, &c, 0);
+        CHECK(cube_f2l_solved(&c), "%s breaks the first two layers", alg_get(i)->name);
+        CHECK(alg_edge_shape(&c) == (k == 0 ? ES_LINE_LR : k == 1 ? ES_L_BL : ES_DOT), "%s: shape %d", alg_get(i)->name,
+              alg_edge_shape(&c));
+        for (a = 0; a < 4; a++) {
+            int f;
+            for (f = 0; f < alg_forms(i); f++) {
+                uint8_t m[ALG_MAX + 2];
+                int n = alg_held(i, f, a, m);
+                cube_t d;
+                alg_case(i, &d, a);
+                CHECK(n > 0, "%s formula %d held", alg_get(i)->name, f + 1);
+                cube_apply(&d, m, n);
+                CHECK(alg_goal_met(i, &d), "%s formula %d from U%d does not make the cross", alg_get(i)->name, f + 1, a);
+                if (k == 2) CHECK(MV_BASE(m[0]) != MB_U, "the dot is held some way (%s formula %d from U%d)", alg_get(i)->name, f + 1, a);
+                if (k == 0 && (a & 1) == 0) CHECK(MV_BASE(m[0]) != MB_U || f % 2, "a line needs no U2 (formula %d from U%d)", f + 1, a);
+                if (a == 1) {            /* the wrong hold fails (but for the dot, which any hold suits) */
+                    cube_t e;
+                    alg_case(i, &e, 0);
+                    cube_apply(&e, m, n);
+                    if (k != 2) CHECK(!alg_goal_met(i, &e), "%s formula %d works held wrong", alg_get(i)->name, f + 1);
+                }
+            }
+        }
+    }
+}
+
 static void test_patterns(void)
 {
     cube_t c;
@@ -450,6 +507,7 @@ int main(void)
     test_groups();
     test_freq();
     test_patterns();
+    test_ycross();
     printf("cube: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

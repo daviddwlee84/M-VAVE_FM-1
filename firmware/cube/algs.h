@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "cube.h"
 
-enum { ALG_LBL, ALG_OLL2, ALG_PLL2, ALG_OLL, ALG_PLL, ALG_F2L, ALG_CROSS, ALG_PAT, ALG_SETS };   /* (append only) */
+enum { ALG_LBL, ALG_OLL2, ALG_PLL2, ALG_OLL, ALG_PLL, ALG_F2L, ALG_CROSS, ALG_PAT, ALG_YCROSS, ALG_SETS };   /* (append only) */
 #define ALG_MAX 48                       /* moves in one formula at most */
 
 typedef struct {
@@ -59,3 +59,16 @@ int alg_oll_edges(int i, int *line);     /* OLL case's edges on top: 4, 2 (line:
  * oriented, PLL solved, F2L the first two layers, 2-look PLL's corner cases the corners placed, LBL solved (all up
  * to a last turn of one layer) */
 int alg_goal_met(int i, const cube_t *c);
+
+/* the yellow cross by the six-move (F R U R' U' F' and its kin): the top edges' shape, where it sits */
+enum { ES_DOT, ES_LINE_LR, ES_LINE_FB, ES_L_BL, ES_L_BR, ES_L_FR, ES_L_FL, ES_CROSS };
+int alg_edge_shape(const cube_t *c);     /* ES_*: which top edges show the top colour */
+const char *alg_edge_name(int es);       /* "DOT", "L", "LINE", "CROSS" */
+const char *alg_hold_name(int es);       /* how to hold it: "ANY WAY", "LINE LEFT-RIGHT", "L BACK-LEFT", ... */
+#define ALG_ROUTE_MAX 6
+/* formula k of entry i from its case: es[0] the shape once its first U turns are done (how to hold it), then the
+ * shape after each six-move (each pair of F, F', f or f' turns); returns how many */
+int alg_route(int i, int k, uint8_t *es);
+/* formula k as done from the case turned by U^auf: one U turn first (the fewest that hold it right; none for a dot)
+ * in place of the formula's own first U turns, nothing else merged, so each six-move stays whole; returns n */
+int alg_held(int i, int k, int auf, uint8_t *out);

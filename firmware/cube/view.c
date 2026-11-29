@@ -205,7 +205,9 @@ static void view_ll(const cube_t *c, int32_t x, int32_t y, int32_t s, int oll, c
     static const uint8_t TOP[3] = {47, 46, 45}, RIGHT[3] = {11, 10, 9}, BOTTOM[3] = {18, 19, 20}, LEFT[3] = {36, 37, 38};
     int32_t t = s / 3 > 4 ? s / 3 : 4, i;
     uint16_t top = VIEW_RGB[scheme[CF_U]];
-#define LLC(i) (oll ? (c->f[i] == c->f[4] ? top : VIEW_GREY) : VIEW_RGB[scheme[c->f[i] % 6]])
+    /* oll 2: the edges only (the six-move does not look at the corners) */
+#define LLC(i) (oll == 2 && LL_CORNER(i) ? VIEW_GREY : oll ? (c->f[i] == c->f[4] ? top : VIEW_GREY) : VIEW_RGB[scheme[c->f[i] % 6]])
+#define LL_CORNER(i) ((i) < 9 ? (i) % 2 == 0 && (i) != 4 : (i) % 3 != 1)
     for (i = 0; i < 9; i++) cv_rect(x + t + 1 + (i % 3) * s, y + t + 1 + (i / 3) * s, s - 2, s - 2, LLC(i));
     for (i = 0; i < 3; i++) {
         uint16_t a = LLC(TOP[i]), b = LLC(BOTTOM[i]), l = LLC(LEFT[i]), r = LLC(RIGHT[i]);
@@ -215,6 +217,7 @@ static void view_ll(const cube_t *c, int32_t x, int32_t y, int32_t s, int oll, c
         if (!oll || r == top) cv_rect(x + t + 3 * s + 1, y + t + 1 + i * s, t - 1, s - 2, r);
     }
 #undef LLC
+#undef LL_CORNER
 }
 
 /* PLL: arrows on view_ll's top face, from where each piece is to where the formula takes it. setup: the moves that

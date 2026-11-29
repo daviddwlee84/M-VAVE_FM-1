@@ -55,7 +55,7 @@
 
 ### ALGS（公式書）
 
-打開 ALGS 先看到**目錄，照解方塊的順序排**，左邊的色條是階段：BEGINNER（層先法）→ 1 CROSS（白）→ 2 F2L（綠）→ 3 OLL（黃：2-LOOK，然後依形狀分 15 組）→ 4 PLL（橘：2-LOOK，然後分 5 類）→ PATTERNS。右邊是每一組有幾個。
+打開 ALGS 先看到**目錄，照解方塊的順序排**，左邊的色條是階段：BEGINNER（層先法，和用六步法做黃色十字）→ 1 CROSS（白）→ 2 F2L（綠）→ 3 OLL（黃：2-LOOK，然後依形狀分 15 組）→ 4 PLL（橘：2-LOOK，然後分 5 類）→ PATTERNS。右邊是每一組有幾個。
 
 | 控制 | 作用 |
 |---|---|
@@ -86,24 +86,37 @@ case 圖不是手畫的：把公式反過來套在復原的方塊上，就是這
 
 ![CROSS](../assets/cube/algs_cross.png){ width="240" } ![PATTERNS：棋盤](../assets/cube/algs_pattern.png){ width="240" } ![superflip 播完](../assets/cube/algs_superflip_played.png){ width="240" }
 
+**BEGINNER: YELLOW CROSS**：用六步法做黃色十字，一個形狀一張卡（一字、L、點）：
+
+- **主公式**：初學者的做法，一直重複 `F R U R' U' F'`。一字做一次；L 做兩次（L 擺在後、左）；點做三次（第一次之後轉 `U2`）。
+- **`ALGORITHM` 換其他做法**：另一種六步法 `F U R U' R' F'`，和兩種的左手鏡像。各自需要的 `U` 寫在公式最前面，是程式搜尋六步法次數最少、再來 `U` 最少的結果。
+- **怎麼擺、會變成什麼**：右邊寫 `HOLD:`（例如 `L BACK-LEFT`、點是 `ANY WAY`），下一行是一路上的形狀，例如 `DOT>L>LINE>CROSS`。換公式時這兩行跟著換，兩行都是程式照公式轉一遍算出來的。
+- **圖只畫邊塊**：角塊一律灰色，因為六步法不看角（「不要被角迷惑」）。
+- **完成的判定**：前兩層沒動、頂層四個邊都朝上就算，角怎樣都可以。
+
+測試檢查每張卡每一種做法的路線與擺法、從四個 AUF 出發都做得出十字，擺錯（例如 L 差一個 `U`）就做不出來。
+
+![L：主公式做兩次](../assets/cube/algs_ycross_l.png){ width="240" } ![L：另一種六步法一次到十字](../assets/cube/algs_ycross_l2.png){ width="240" } ![點：做三次](../assets/cube/algs_ycross_dot.png){ width="240" }
+
 ### DRILL（出題）
 
 先在設定畫面用 `SELECT` 選公式集、`K1` 選模式，畫面會列出這個模式的三個步驟；`PLAY` 開始一回合（約 12 張，header 顯示 CARD 3/12）。進度用 THEORY 的 Leitner 卡片（`srs.c`）：每個公式集各自一份，四個一組慢慢打開，答錯的這回合最後再問一次。
 
-**建議的學習順序**（`SELECT` 就照這個順序走，畫面寫 STEP 1–6）：
+**建議的學習順序**（`SELECT` 就照這個順序走，畫面寫 STEP 1–7）：
 
 1. **LAYER BY LAYER**：10 個公式，學會就保證解得完。
-2. **2-LOOK OLL**、3. **2-LOOK PLL**：再 16 個，就是 CFOP 的 4-look 最後一層。
-4. **F2L**：前兩層一組一組做。
-5. **PLL**、6. **OLL**：完整的 21 與 57 個。
+2. **YELLOW CROSS**：六步法做黃色十字，看形狀決定怎麼擺、做幾次。
+3. **2-LOOK OLL**、4. **2-LOOK PLL**：再 16 個，就是 CFOP 的 4-look 最後一層。
+5. **F2L**：前兩層一組一組做。
+6. **PLL**、7. **OLL**：完整的 21 與 57 個。
 
 PLL 的卡片**先開放最常出現的**（同樣常見的先開短的），所以背得越早，用到的機會越多：PLL 從 Ua、Ub、T 開始，H、Na、Nb 這些 1/72 的最後才來。
 
 OLL 不照頻率排：57 個裡有 51 個都是 1/54，頻率分不出先後。改成照 2-look 的**六步法（`F R U R' U' F'`）退路**排，從離完成最近的 case 往前背：
 
-1. **頂面已經是十字**（OLL 21–27，7 個）：就是 2-look 的 OCLL，STEP 2 已經背過，等於複習。
-2. **L 或一字**（42 個）：還沒背的，做一次六步法就變成十字，再接 OCLL。
-3. **點**（OLL 1–4、17–20，8 個）：最後背。還沒背的要做兩次六步法。
+1. **頂面已經是十字**（OLL 21–27，7 個）：就是 2-look 的 OCLL，STEP 3 已經背過，等於複習。
+2. **L 或一字**（42 個）：還沒背的，用 2-look 的一個公式變成十字，再接 OCLL。
+3. **點**（OLL 1–4、17–20，8 個）：最後背。還沒背的要用 2-look 裡比較長的點公式（兩個六步法接在一起）。
 
 每一層裡再照頻率、公式長短排，例如第 2 層從 6 步的 OLL 43、44、45 開始。這樣不論背到哪裡，遇到還沒背的 case 都能用 2-look 解完，背會的 case 越多，要多看一眼的機會就越少。OLL 的 case 畫面也標出頂層邊塊的樣子（`EDGES: CROSS`、`L`、`LINE`、`DOT`），沒背的時候知道要怎麼退回 2-look。測試會檢查這三層的數量（7、42、8），也用頂層 216 種朝向檢查點、L、一字的比例是 1 : 4 : 2。
 
@@ -118,7 +131,7 @@ OLL 不照頻率排：57 個裡有 51 個都是 1/54，頻率分不出先後。�
 
 - 一字擺成前後直的去做第一種，會變回點。
 - 2-look OLL 的 L 公式 `f R U R' U' f'` 等於 `B U L U' L' B'`（`f = z B`，`z R z' = U`），也就是第二種從背面做：L 要擺在前、右，一次到十字。
-- CUBE 的 DRILL 先教 2-look OLL（STEP 2）再教完整 OLL，所以背完整 OLL 時的退路是 2-look：L、一字都只差一個公式，點差一個比較長的公式。學習順序因此把 L 和一字放在同一層。
+- CUBE 的 DRILL 先教 2-look OLL（STEP 3）再教完整 OLL，所以背完整 OLL 時的退路是 2-look：L、一字都只差一個公式，點差一個比較長的公式。學習順序因此把 L 和一字放在同一層。
 
 | 模式 | 怎麼玩 | 評分 |
 |---|---|---|
@@ -127,6 +140,8 @@ OLL 不照頻率排：57 個裡有 51 個都是 1/54，頻率分不出先後。�
 | VIRTUAL | 畫面上的方塊就是那個 case，在琴鍵上轉回去；用哪一個公式都可以（OLL 只要頂層朝上、F2L 只要前兩層，最後差一個 U 也算）；`REC` 放棄 | 步數不超過最短的公式加 2 算記得，否則算慢 |
 | CHOOSE | 看 case，三個公式裡哪一個解得了它？答題前可以用 `K1`–`K4` 轉、`SEL` 換 3D | `F3` / `G3` / `A3` 直接答，或轉 `SELECT` 選再按 `PLAY`；答錯照樣顯示對的，進度照 Leitner |
 | A TO B | 空間感的題目：兩顆方塊 A、B 並排，**哪一串轉法把 A 變成 B？** 四個選項；不計時，可以先用 `K1`–`K4` 同時轉兩顆、在腦中推演 | `F3` `G3` `A3` `B3` 或 `SELECT` + `PLAY`；一回合 10 題，最後顯示答對幾題；`SELECT` 設定相隔 2–4 步 |
+
+YELLOW CROSS 的 CHOOSE **連擺法一起考**：圖是隨機轉過的形狀，對的選項是一種做法加上它需要的 `U`（點不用轉；一字轉 `U2` 一樣，所以也不加）。錯的選項從三張卡的所有做法、加上隨機的 `U` 裡挑，每一個都先在這個狀態上試過，確定做不出十字（擺錯、六步法少一次或多一次）。VIRTUAL 只要做出十字就算，答案畫面的公式也帶著擺法的 `U`。HINT LIGHTS 的燈照主公式走：連做兩次時中間的 `F' F` 不會被當成抵消。
 
 A TO B 的 A 是隨機打亂 7 步的方塊，B 是 A 再轉 2–4 步。三個錯的選項故意很像：最後一步方向相反、第一步換一面、整串倒過來；萬一碰巧也會轉到 B，程式就換一個隨機的，所以永遠只有一個答案對（模擬器每一題都檢查）。
 
@@ -137,6 +152,8 @@ A TO B 的 A 是隨機打亂 7 步的方塊，B 是 A 再轉 2–4 步。三個�
 ![A TO B](../assets/cube/drill_ab.png){ width="240" } ![先轉個視角想一想](../assets/cube/drill_ab_turned.png){ width="240" } ![答完](../assets/cube/drill_ab_answer.png){ width="240" }
 
 ![新的 case](../assets/cube/drill_new.png){ width="240" } ![VIRTUAL](../assets/cube/drill_virtual.png){ width="240" } ![REAL CUBE](../assets/cube/drill_real.png){ width="240" }
+
+![YELLOW CROSS 的 CHOOSE：要選對擺法](../assets/cube/drill_ycross_choose.png){ width="240" } ![YELLOW CROSS 的 VIRTUAL 做出十字](../assets/cube/drill_ycross_virtual_done.png){ width="240" }
 
 ### STATS 與 SETTINGS
 
@@ -243,7 +260,7 @@ WCA 的三階打亂不是隨機轉 25 下，而是從約 4.3×10¹⁹ 種狀態�
 |---|---|---|---|
 | `OBJ_CUBE` | `0xCC000` | 設定與自訂鍵位 | 改設定停手 3 秒後 |
 | `OBJ_SOLVES` | `0xCA000` | 最近 100 筆：時間、懲罰、打亂 | 每一筆、改懲罰、刪除、清空 |
-| `OBJ_DRILL` | `0xC8000` | 六個公式集的 Leitner 進度、REAL 每個 case 的平均 | 一回合結束時 |
+| `OBJ_DRILL` | `0xC8000` | 每個公式集的 Leitner 進度（格式 `DLR3`，九個公式集，2,264 B）、REAL 每個 case 的平均（最多 192 個 case） | 一回合結束時 |
 
 都透過 fm1-base 的 `APP_STORE_MAP` / `plat_store_*`，每個物件兩個 sector。這台機器 2026-11-25 的備份裡 `0xC0000`–`0xCDFFF` 全是空的 `[實機]`（讀備份檔確認），疊在那份備份上預演時只寫 `0xCA000`、`0xCC000` `[模擬]`，見 [flash 配置圖](../hardware/flash-map.md)。
 
@@ -253,8 +270,8 @@ WCA 的三階打亂不是隨機轉 25 下，而是從約 4.3×10¹⁹ 種狀態�
 
 | 項目 | 結果 |
 |---|---|
-| `just cube-unit` | `cube_test` 101,310 項全過：每種記號四次回原狀、`x = R M' L'` 等關係、Kociemba 的 40 組向量、random-move 規則、WCA 平均、四種鍵位、每個 case 的每一個公式（含替代公式）、每一組正好分完、頻率表與列舉所有頂層狀態的結果一致、OLL 學習順序的三層、圖案的性質。`solve_test`：RAM 裡建的表與 `gen/` 的表各解隨機狀態，全部驗證通過 |
-| `just fw-test cube` | 157 項 `ok`：inspection、按住放開開始、放開後 2,520 ms 按下記到 2,522 ms、+2 / DNF（15 秒、17 秒）、刪除、BOTH ENDS（只按一邊不開始）、ao5、虛擬方塊轉面與 UNDO、`SEL` 反向、視角、跟著燈打亂、偏離後亮 UNDO、ALGS 播完 T-perm 的兩個公式方塊都復原、切換公式、3D 與轉視角、按住 `HOME` 的說明頁（關掉的那一下不做別的事）、ALGS 目錄、superflip 播完、CHOOSE 用按鍵答對、A TO B 十題（每一題都只有一個選項會到 B）、DRILL 三種模式（含 `U2` 要按兩下的 case）、一回合結束進度存檔、設定與鍵位與 solve 重開後還在 |
+| `just cube-unit` | `cube_test` 101,506 項全過：每種記號四次回原狀、`x = R M' L'` 等關係、Kociemba 的 40 組向量、random-move 規則、WCA 平均、四種鍵位、每個 case 的每一個公式（含替代公式）、每一組正好分完、頻率表與列舉所有頂層狀態的結果一致、OLL 學習順序的三層、六步法每張卡每種做法的路線與擺法（四個 AUF、擺錯就失敗）、圖案的性質。`solve_test`：RAM 裡建的表與 `gen/` 的表各解隨機狀態，全部驗證通過 |
+| `just fw-test cube` | 169 項 `ok`：inspection、按住放開開始、放開後 2,520 ms 按下記到 2,522 ms、+2 / DNF（15 秒、17 秒）、刪除、BOTH ENDS（只按一邊不開始）、ao5、虛擬方塊轉面與 UNDO、`SEL` 反向、視角、跟著燈打亂、偏離後亮 UNDO、ALGS 播完 T-perm 的兩個公式方塊都復原、切換公式、3D 與轉視角、按住 `HOME` 的說明頁（關掉的那一下不做別的事）、ALGS 目錄、YELLOW CROSS 的路線畫面與點播完、YELLOW CROSS 的 CHOOSE 答對與 VIRTUAL 照燈做出十字、superflip 播完、CHOOSE 用按鍵答對、A TO B 十題（每一題都只有一個選項會到 B）、DRILL 三種模式（含 `U2` 要按兩下的 case）、一回合結束進度存檔、設定與鍵位與 solve 重開後還在 |
 | `just fw-build cube` | app 501,336 B（槽 581,564 B）；`.ram_text` 5,100 / 32,768 B；`.data+.bss` 45,932 / 98,304 B；沒有 soft-double，檢查全部 `ok`；package 616,003 B，identity `FM-1_4000` |
 | fm1-emu `uc25hq80`、`p25q80` | 兩種晶片都開機、計時一筆、在 SETTINGS 關掉 inspection，重開後 1 SOLVE 與 INSPECTION OFF 都讀回；只寫 `0xCA000`、`0xCC000` `[模擬]` |
 | 疊在備份上預演 | package 疊在 `2026-11-25-2330-pre-morse-0.8` 上：安裝改了 `0x04000`–`0x7E000` 的 123 個 sector（都在韌體區）；開機後計時、改設定只寫 `0xCA000`、`0xCC000`，THEORY、Morse、METRONOME 的 sector 沒動 `[模擬]` |

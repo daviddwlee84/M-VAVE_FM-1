@@ -180,8 +180,8 @@ static int32_t sol_avg(int k)
 }
 
 /* ---------------------------------------------------------------- drills --- */
-#define DRILL_MAGIC 0x32524C44u          /* "DLR2": eight sets, cards in learning order */
-#define ALG_ROOM 160                     /* entries the record has room for */
+#define DRILL_MAGIC 0x33524C44u          /* "DLR3": nine sets (the yellow cross), cards in learning order */
+#define ALG_ROOM 192                     /* entries the record has room for */
 #define BLOB_ROOM SR_BLOB_N(64)
 typedef struct {
     uint32_t magic;
@@ -195,9 +195,9 @@ static sr_state_t dst[ALG_SETS];
 static sr_course_t dcourse[ALG_SETS];
 static uint8_t d_seg[SR_MAX], d_key[SR_MAX], d_groups[ALG_SETS][SR_MAX / 4 + 1];
 static uint8_t d_order[ALG_SETS][SR_ORDER_MAX];   /* a card's item -> its place in the set (learning order) */
-/* the sets DRILL offers, in the order to learn them: solve it at all, the 4-look last layer, F2L, then full PLL
- * and full OLL, each most frequent case first */
-static const uint8_t DRILL_SETS[] = {ALG_LBL, ALG_OLL2, ALG_PLL2, ALG_F2L, ALG_PLL, ALG_OLL};
+/* the sets DRILL offers, in the order to learn them: solve it at all (and the yellow cross by the six-move), the
+ * 4-look last layer, F2L, then full PLL (most frequent first) and full OLL (by the six-move fallback) */
+static const uint8_t DRILL_SETS[] = {ALG_LBL, ALG_YCROSS, ALG_OLL2, ALG_PLL2, ALG_F2L, ALG_PLL, ALG_OLL};
 #define NDRILL ((int)sizeof DRILL_SETS)
 
 static void drill_courses(void)
@@ -421,6 +421,7 @@ static struct {
     uint32_t d_ms;
     uint8_t d_moves;
     uint8_t d_opt[4], d_nopt, d_right, d_pick, d_chosen, d_3d;   /* CHOOSE, A TO B: the options, the right one */
+    uint8_t d_optm[3][ALG_MAX + 2], d_optn[3];   /* CHOOSE, yellow cross: each option's moves, its hold included */
     cube_t sp_a, sp_b;                   /* A TO B: the two cubes */
     uint8_t sp_seq[4][5], sp_q, sp_ok;
     /* SETTINGS */
@@ -803,6 +804,35 @@ static void algs_play_poll(uint32_t now)
 }
 
 /* ----------------------------------------------------------------- DRILL --- */
+/* CHOOSE on the yellow cross: the hold is part of the answer. The right one: a formula of the case with the U turn
+ * the card's turn needs; the other two: any card's formula with any U turn, so long as it does not make the cross
+ * from here (a wrong hold, or one six-move too few or too many) */
+static void ycross_options(void)
+{
+    int k, tries;
+    for (k = 0; k < 3; k++) {
+        uint8_t *m = ui.d_optm[k];
+        int n = 0, j, ok = 0;
+        if (k == ui.d_right) {
+            n = alg_held(ui.d_alg, (int)(cube_rand(&crng) % (uint32_t)alg_forms(ui.d_alg)), ui.d_auf, m);
+        } else
+            for (tries = 0; !ok && tries < 60; tries++) {
+                int i = alg_index(ALG_YCROSS, (int)(cube_rand(&crng) % (uint32_t)alg_count(ALG_YCROSS)));
+                cube_t c = ui.dv.c;
+                n = alg_held(i, (int)(cube_rand(&crng) % (uint32_t)alg_forms(i)), (int)(cube_rand(&crng) & 3u), m);
+                cube_apply(&c, m, n);
+                ok = n > 0 && !alg_goal_met(ui.d_alg, &c);
+                for (j = 0; ok && j < k; j++) {   /* not the same as one before */
+                    int x = 0;
+                    if (ui.d_optn[j] == n)
+                        while (x < n && ui.d_optm[j][x] == m[x]) x++;
+                    ok = !(ui.d_optn[j] == n && x == n);
+                }
+            }
+        ui.d_optn[k] = (uint8_t)(n > 0 ? n : 0);
+    }
+}
+
 static void drill_card(void)
 {
     const sr_card_t *c = sr_card(&ui.d_round);
@@ -842,6 +872,7 @@ static void drill_card(void)
         }
         ui.d_right = (uint8_t)(cube_rand(&crng) % 3u);
         k = ui.d_opt[ui.d_right], ui.d_opt[ui.d_right] = ui.d_opt[0], ui.d_opt[0] = (uint8_t)k;
+        if (set.drill_set == ALG_YCROSS) ycross_options();
         ui.d_pick = 0;
         ui.d_chosen = 0xFF;
     }
@@ -983,23 +1014,21 @@ static void drill_virtual_turn(int m)
 
 static void drill_hints(void)
 {
-    uint8_t mv[ALG_MAX];
+    uint8_t mv[ALG_MAX + 2];
     int n, i;
     if (ui.page != P_DRILL || ui.d_state != D_CARD || ui.d_mode != DM_VIRTUAL || !set.hints) {
         if (ui.page == P_DRILL) set_hint(-1);
         return;
     }
-    n = alg_moves(ui.d_alg, mv);
-    if (ui.d_auf) {                      /* the case came turned: a U turn first */
-        for (i = n; i > 0; i--) mv[i] = mv[i - 1];
-        mv[0] = MV(MB_U, 4 - ui.d_auf);
-        n++;
-    }
-    {                                    /* the moves so far, merged (U U is U2), against the formula */
-        uint8_t h[200];
-        int hn = ui.dv.hn, j;
-        for (j = 0; j < hn; j++) h[j] = ui.dv.hist[j];
-        hn = cube_merge(h, hn);
+    n = alg_held(ui.d_alg, 0, ui.d_auf, mv);   /* the case came turned: a U turn first */
+    {                                    /* the moves so far, U U taken as U2 (but F' F kept: six-moves in a row), */
+        uint8_t h[200];                  /* against the formula */
+        int hn = 0, j;
+        for (j = 0; j < ui.dv.hn && hn < (int)sizeof h; j++) {
+            uint8_t m = ui.dv.hist[j];
+            if (hn && h[hn - 1] == m && MV_TURNS(m) != 2) h[hn - 1] = MV(MV_BASE(m), 2);
+            else h[hn++] = m;
+        }
         for (i = 0; i < hn && i < n && h[i] == mv[i]; i++) {}
         if (i == hn) set_hint(i < n ? mv[i] : -1);
         else if (i == hn - 1 && i < n && MV_BASE(h[i]) == MV_BASE(mv[i]) && MV_TURNS(mv[i]) == 2 && MV_TURNS(h[i]) != 2)
@@ -1676,7 +1705,10 @@ static void draw_cube_page(int32_t oy)
     view_draw(oy, MAIN_H / 2);
 }
 
-static int ll_set(int set) { return set == ALG_OLL || set == ALG_PLL || set == ALG_OLL2 || set == ALG_PLL2; }
+static int ll_set(int set)
+{
+    return set == ALG_OLL || set == ALG_PLL || set == ALG_OLL2 || set == ALG_PLL2 || set == ALG_YCROSS;
+}
 static int pll_set(int set) { return set == ALG_PLL || set == ALG_PLL2; }
 
 /* a case's picture in the top-left 100 x 100: the last layer from above (PLL with its arrows), or the 3D quads
@@ -1687,7 +1719,7 @@ static void draw_case(int i, int auf, int top, int arrows, int32_t oy)
     if (top && ll_set(a->set)) {
         cube_t c;
         alg_case(i, &c, auf);
-        view_ll(&c, 8, 6 - oy, 22, !pll_set(a->set), SCHEME_YELLOW);
+        view_ll(&c, 8, 6 - oy, 22, a->set == ALG_YCROSS ? 2 : !pll_set(a->set), SCHEME_YELLOW);   /* (2: edges only) */
         if (arrows && pll_set(a->set)) {
             uint8_t m[ALG_MAX + 1];
             int n = alg_setup(i, m, auf);
@@ -1766,6 +1798,20 @@ static void draw_algs(int32_t oy)
             int line, e = alg_oll_edges(alg_cur(), &line);   /* what 2-look does with it, if not learned yet */
             if (e >= 0)
                 cv_text(106, y, &FONT_XS, e == 4 ? "EDGES: CROSS" : e == 0 ? "EDGES: DOT" : line ? "EDGES: LINE" : "EDGES: L", C_DIM), y += 14;
+        }
+        if (a->set == ALG_YCROSS) {      /* how to hold it for this formula, and the shapes on the way */
+            uint8_t es[ALG_ROUTE_MAX];
+            int r = alg_route(alg_cur(), ui.alg_form, es), j;
+            t[0] = 0;
+            tcat(t, "HOLD: ");
+            tcat(t, r ? alg_hold_name(es[0]) : "?");
+            cv_text(106, y, &FONT_XS, t, C_AMB), y += 14;
+            t[0] = 0;
+            for (j = 0; j < r; j++) {
+                if (j) tcat(t, ">");
+                tcat(t, alg_edge_name(es[j]));
+            }
+            cv_text(106, y, &FONT_XS, t, C_DIM), y += 14;
         }
         t[0] = 0;
         tcat(t, "FORMULA ");
@@ -1854,7 +1900,9 @@ static void draw_drill(int32_t oy)
             cv_text(224, 2 - oy, &FONT_B, "B", C_WHITE);
         } else {
             draw_case(ui.d_alg, ui.d_auf, !ui.d_3d, ans, oy);
-            gtext_wrap(106, 8 - oy, 130, 18, &FONT_B, ans ? a->name : "WHICH FORMULA SOLVES IT?", ans ? C_HI : C_WHITE);
+            gtext_wrap(106, 8 - oy, 130, 18, &FONT_B,
+                       ans ? a->name : a->set == ALG_YCROSS ? "HELD AS IT IS, WHICH MAKES THE CROSS?" : "WHICH FORMULA SOLVES IT?",
+                       ans ? C_HI : C_WHITE);
         }
         for (k = 0; k < ui.d_nopt; k++) {   /* the options: one row each (CHOOSE), two by two (A TO B) */
             int sp = ui.d_mode == DM_SPATIAL;
@@ -1867,6 +1915,7 @@ static void draw_drill(int32_t oy)
             cv_rect(x, y, w, sp ? 28 : 23, box);
             cv_text(x + 3, y + 3, &FONT_XS, KEY[k], C_DIM);
             if (sp) cube_print(ui.sp_seq[k], set.sp_len, t, sizeof t);
+            else if (set.drill_set == ALG_YCROSS) cube_print(ui.d_optm[k], ui.d_optn[k], t, sizeof t);
             else alg_form_text(ui.d_opt[k], 0, t, sizeof t);
             gtext_wrap(x + 22, y + (sp ? 6 : 3), w - 24, 13, sp ? &FONT_B : &FONT_XS, t, txt);
         }
@@ -1874,7 +1923,7 @@ static void draw_drill(int32_t oy)
     }
     if (ui.d_mode == DM_VIRTUAL && ui.d_state == D_CARD) {
         view_draw(oy, MAIN_H / 2);
-        cv_text(8, 2 - oy, &FONT_XS, "TURN IT BACK", C_GRAY);
+        cv_text(8, 2 - oy, &FONT_XS, set.drill_set == ALG_YCROSS ? "MAKE THE YELLOW CROSS" : "TURN IT BACK", C_GRAY);
         return;
     }
     if (ui.d_mode == DM_REAL && ui.d_state == D_CARD && ui.tm.st == T_RUN) {
@@ -1917,7 +1966,12 @@ static void draw_drill(int32_t oy)
         } else if (ui.d_moves == 0xFF)
             cv_text(106, y + 2, &FONT_XS, "GIVEN UP", C_BAD);
     }
-    gtext_wrap(8, 100 - oy, 224, 17, &FONT_B, a->alg, C_HI);
+    if (a->set == ALG_YCROSS) {          /* with the U turn that holds it right */
+        uint8_t m[ALG_MAX + 2];
+        cube_print(m, alg_held(ui.d_alg, 0, ui.d_auf, m), t, sizeof t);
+        gtext_wrap(8, 100 - oy, 224, 17, &FONT_B, t, C_HI);
+    } else
+        gtext_wrap(8, 100 - oy, 224, 17, &FONT_B, a->alg, C_HI);
     if (show) legend(8, 156 - oy, "PLAY", "NEXT", C_HI);
     else {
         int32_t x = legend(4, 156 - oy, "PLAY", "KNEW IT", C_OK);
@@ -2285,11 +2339,11 @@ int app_expect(const char *what, int *got)
         *got = ui.d_state == D_ANSWER && ui.d_chosen == ui.d_right;
         return 1;
     }
-    if (!strcmp(what, "d_follow_all")) { /* the drill's case turned back by the lit keys: 1 if solved */
+    if (!strcmp(what, "d_follow_all")) { /* the drill's case turned back by the lit keys: 1 if its goal is met */
         int n = 0;
         drill_hints();
         while (ui.d_state == D_CARD && n++ < 60 && host_press_hint()) drill_hints();
-        *got = ui.d_state == D_ANSWER && cube_solved_turn(&ui.dv.c);
+        *got = ui.d_state == D_ANSWER && alg_goal_met(ui.d_alg, &ui.dv.c);
         return 1;
     }
     if (!strcmp(what, "page")) *got = ui.page;
