@@ -86,7 +86,7 @@ class Host:
     def backup(self, timeout: float = 5.0) -> G.Progress:
         """The FM-1's progress (nothing changes on it)."""
         self.progress, self.prog_error, self._asm = None, None, G.Assembler()
-        self.link.send(P.prog_req())
+        self.link.send(P.prog_req(G.request_format(self.firmware)))
         end = time.time() + timeout
         while time.time() < end and self.progress is None and self.prog_error is None:
             self.pump(0.1)

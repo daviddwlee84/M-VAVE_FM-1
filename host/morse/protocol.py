@@ -109,8 +109,9 @@ def stop() -> bytes:
     return frame(T_STOP)
 
 
-def prog_req() -> bytes:
-    return frame(T_PROG_REQ)
+def prog_req(fmt: int | None = None) -> bytes:
+    """fmt 3 asks firmware 0.10 and later for the stats too (format 3); without it, format 2 as before."""
+    return frame(T_PROG_REQ, bytes([fmt]) if fmt else b"")
 
 
 # ---- device -> host (built here for tests and the simulator)
@@ -150,7 +151,8 @@ def hexs(b: bytes) -> str:
 
 # shared with firmware/morse/tests/basic.txt: the same bytes, by the name in its comments
 VECTORS = {
-    "hello": (device_hello(0, 9), "F0 7D 4D 4F 01 41 01 00 09 00 F7"),
+    "hello": (device_hello(0, 10), "F0 7D 4D 4F 01 41 01 00 0A 00 F7"),
+    "prog_req_3": (prog_req(3), "F0 7D 4D 4F 01 04 03 F7"),
     "hello_ack": (hello_ack(), "F0 7D 4D 4F 01 01 01 F7"),
     "char_k": (device_char("K"), "F0 7D 4D 4F 01 43 4B F7"),
     "text_cq": (text("cq")[0], "F0 7D 4D 4F 01 02 43 51 F7"),

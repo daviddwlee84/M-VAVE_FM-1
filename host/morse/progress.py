@@ -4,7 +4,9 @@ settings: the bytes on the wire, and a JSON file a person can read and edit.
 On the wire (PROTOCOL.md, "Progress"): a format byte, the record (firmware/morse/learn.c
 ``ln_blob``: little-endian, no padding), in format 2 (firmware 0.7) the settings' 12 bytes, a
 CRC-16/CCITT-FALSE of all before it; cut into chunks of 49 bytes, each sent as ``<index> <count>``
-and the chunk with its high bits gathered in front of each 7 bytes. Both formats are 6 chunks.
+and the chunk with its high bits gathered in front of each 7 bytes. Formats 1 and 2 are 6 chunks.
+Format 3 (firmware 0.10) puts 0.9's per-letter stats (``ln_stats_blob``, 738 bytes) after the settings:
+21 chunks, sent only when the request asks for it, taken only by 0.10 and later.
 The device takes a backup only after its owner presses PLAY on it.
 """
 
@@ -22,12 +24,19 @@ TOP = 5
 NEVER = 0xFFFF
 FORMAT = 2                 # what firmware 0.7 sends; 1 (the progress alone) is what 0.4-0.6 send and take
 SETTINGS_FIRMWARE = (0, 7)
+STATS_FIRMWARE = (0, 10)   # format 3: the stats too
 BLOB_N = 2 + 2 + 1 + 4 + 4 + N * 2 + N * 2 * 2
 SET_N = 12
-WIRE_N = {1: 1 + BLOB_N + 2, 2: 1 + BLOB_N + SET_N + 2}
+STATS_N = N * 2 * (3 * 2 + 3)   # learn.h LN_STATS_BLOB_N
+WIRE_N = {1: 1 + BLOB_N + 2, 2: 1 + BLOB_N + SET_N + 2, 3: 1 + BLOB_N + SET_N + STATS_N + 2}
 CHUNK = 49
 FRAMES = (WIRE_N[2] + CHUNK - 1) // CHUNK
 assert FRAMES == (WIRE_N[1] + CHUNK - 1) // CHUNK
+FRAMES3 = (WIRE_N[3] + CHUNK - 1) // CHUNK
+assert (FRAMES, FRAMES3) == (6, 21)
+FRAMES_OF = {1: FRAMES, 2: FRAMES, 3: FRAMES3}
+STAT_KEYS = ["asked", "wrong", "almost", "lapses", "recent", "recent_missed"]   # learn.h ln_stats_t, in the file
+RECENT = 16                # learn.h LN_RECENT
 JSON_FORMAT = "fm1-morse-progress"
 JSON_VERSION = 2           # 2 adds "settings"; 1 (host 0.4-0.6) is read too
 
@@ -121,6 +130,79 @@ class Settings:
 
 
 @dataclass
+class Stats:
+    """learn.h ln_stats_t (firmware 0.9): per character in ORDER and direction (recognise, send), each of
+    STAT_KEYS: first asks answered, of them wrong, of them almost, lapses, the recent window's asks and misses."""
+    v: dict[str, list[list[int]]] = field(default_factory=lambda: {k: [[0, 0] for _ in range(N)] for k in STAT_KEYS})
+
+    def check(self) -> None:
+        """What the firmware's ln_stats_valid checks."""
+        for i in range(N):
+            for d in (0, 1):
+                a, w, n, lp, rq, rm = (self.v[k][i][d] for k in STAT_KEYS)
+                ok = (0 <= a <= 0xFFFF and 0 <= w <= 0xFFFF and 0 <= n <= 0xFFFF and 0 <= lp <= 0xFF
+                      and w + n <= a and lp <= w and 0 <= rq <= RECENT and 0 <= rm <= 2 * rq)
+                if not ok:
+                    raise ProgressError(f"{ORDER[i]}: stats the firmware would refuse")
+
+    def blob(self) -> bytes:
+        self.check()
+        out = bytearray()
+        for k in STAT_KEYS[:3]:
+            for i in range(N):
+                for d in (0, 1):
+                    out += self.v[k][i][d].to_bytes(2, "little")
+        for k in STAT_KEYS[3:]:
+            for i in range(N):
+                out += bytes(self.v[k][i])
+        assert len(out) == STATS_N
+        return bytes(out)
+
+    @classmethod
+    def unblob(cls, b: bytes) -> "Stats":
+        if len(b) != STATS_N:
+            raise ProgressError(f"{len(b)} stats bytes, not {STATS_N}")
+        s, o = cls(), 0
+        for k in STAT_KEYS[:3]:
+            for i in range(N):
+                for d in (0, 1):
+                    s.v[k][i][d] = b[o] | b[o + 1] << 8
+                    o += 2
+        for k in STAT_KEYS[3:]:
+            for i in range(N):
+                for d in (0, 1):
+                    s.v[k][i][d] = b[o]
+                    o += 1
+        s.check()
+        return s
+
+    def to_dict(self) -> dict:
+        """As MORSE practice (fm1-morse web/learn) writes it: only the characters with something in them."""
+        chars = {}
+        for i, c in enumerate(ORDER):
+            rec = [self.v[k][i][0] for k in STAT_KEYS]
+            snd = [self.v[k][i][1] for k in STAT_KEYS]
+            if any(rec) or any(snd):
+                chars[c] = {"recognise": rec, "send": snd}
+        return {"keys": list(STAT_KEYS), "chars": chars}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Stats":
+        keys = d.get("keys", STAT_KEYS)
+        s = cls()
+        for c, e in (d.get("chars") or {}).items():
+            if c not in ORDER:
+                raise ProgressError(f"{c!r} is not in the course")
+            i = ORDER.index(c)
+            for dr, name in ((0, "recognise"), (1, "send")):
+                for k, x in zip(keys, e.get(name) or []):
+                    if k in s.v:
+                        s.v[k][i][dr] = int(x)
+        s.check()
+        return s
+
+
+@dataclass
 class Progress:
     round: int = 0
     streak: int = 0
@@ -131,6 +213,7 @@ class Progress:
     box: list[list[int]] = field(default_factory=lambda: [[0, 0] for _ in range(N)])
     last: list[list[int | None]] = field(default_factory=lambda: [[None, None] for _ in range(N)])
     settings: Settings | None = None   # firmware 0.7 sends them; None: a backup from 0.4-0.6
+    stats: Stats | None = None         # format 3 (firmware 0.10) and MORSE practice's files; None: not in it
 
     def check(self) -> None:
         """What the firmware's ln_valid checks, so a file it would refuse is refused here first."""
@@ -215,24 +298,35 @@ def unpack7(b: bytes) -> bytes:
 
 
 def wire(p: Progress, fmt: int | None = None) -> bytes:
-    """Format 2 when p has settings (unless fmt=1 asks for the progress alone), else 1."""
+    """Format 3 when p has settings and stats, 2 with settings, else 1 (fmt picks a lower one)."""
     if fmt is None:
-        fmt = 2 if p.settings is not None else 1
-    if fmt == 2 and p.settings is None:
-        raise ProgressError("format 2 needs settings")
-    body = bytes([fmt]) + blob(p) + (p.settings.blob() if fmt == 2 else b"")
+        fmt = 3 if p.settings is not None and p.stats is not None else 2 if p.settings is not None else 1
+    if fmt >= 2 and p.settings is None:
+        raise ProgressError(f"format {fmt} needs settings")
+    if fmt == 3 and p.stats is None:
+        raise ProgressError("format 3 needs stats")
+    body = bytes([fmt]) + blob(p) + (p.settings.blob() if fmt >= 2 else b"") + (p.stats.blob() if fmt == 3 else b"")
     c = crc16(body)
     return body + bytes([c & 0xFF, c >> 8])
 
 
 def format_for(p: Progress, firmware: tuple[int, int] | None) -> int:
-    """What to send a device: format 2 only to firmware 0.7 and later, and only with settings."""
-    return 2 if p.settings is not None and firmware is not None and firmware >= SETTINGS_FIRMWARE else 1
+    """What to send a device: format 3 to firmware 0.10 and later when p has settings and stats, format 2 to 0.7 and
+    later with settings, else 1."""
+    if p.settings is None or firmware is None or firmware < SETTINGS_FIRMWARE:
+        return 1
+    return 3 if p.stats is not None and firmware >= STATS_FIRMWARE else 2
+
+
+def request_format(firmware: tuple[int, int] | None) -> int | None:
+    """What to ask a device for (PROG_REQ's payload): 3 from 0.10, else nothing (it sends 2, or 1 before 0.7)."""
+    return 3 if firmware is not None and firmware >= STATS_FIRMWARE else None
 
 
 def frames(p: Progress, type_: int = P.T_PROG_LOAD, fmt: int | None = None) -> list[bytes]:
     w = wire(p, fmt)
-    return [P.frame(type_, bytes([i, FRAMES]) + pack7(w[i * CHUNK:(i + 1) * CHUNK])) for i in range(FRAMES)]
+    n = (len(w) + CHUNK - 1) // CHUNK
+    return [P.frame(type_, bytes([i, n]) + pack7(w[i * CHUNK:(i + 1) * CHUNK])) for i in range(n)]
 
 
 class Assembler:
@@ -241,28 +335,31 @@ class Assembler:
     def __init__(self):
         self.buf = bytearray()
         self.next = 0
+        self.count = FRAMES
 
     def feed(self, payload: bytes) -> Progress | None:
-        if len(payload) < 3 or payload[1] != FRAMES:
+        if len(payload) < 3 or payload[1] not in (FRAMES, FRAMES3) or payload[0] >= payload[1]:
             raise ProgressError("not a progress frame this host knows")
         i = payload[0]
         if i == 0:
-            self.buf, self.next = bytearray(), 0
-        if i != self.next:
+            self.buf, self.next, self.count = bytearray(), 0, payload[1]
+        if i != self.next or payload[1] != self.count:
             raise ProgressError(f"chunk {i} came, {self.next} was due")
         self.buf += unpack7(payload[2:])
         self.next += 1
-        if self.next < FRAMES:
+        if self.next < self.count:
             return None
         fmt = self.buf[0] if self.buf else None
-        if fmt not in WIRE_N:
-            raise ProgressError(f"format {fmt}, this host knows 1 and 2")
+        if fmt not in WIRE_N or FRAMES_OF[fmt] != self.count:
+            raise ProgressError(f"format {fmt} in {self.count} chunks, this host knows 1 and 2 in 6, 3 in 21")
         w = bytes(self.buf[:WIRE_N[fmt]])
         if crc16(w[:-2]) != w[-2] | w[-1] << 8:
             raise ProgressError("CRC mismatch")
         p = unblob(w[1:1 + BLOB_N])
-        if fmt == 2:
-            p.settings = Settings.unblob(w[1 + BLOB_N:-2])
+        if fmt >= 2:
+            p.settings = Settings.unblob(w[1 + BLOB_N:1 + BLOB_N + SET_N])
+        if fmt == 3:
+            p.stats = Stats.unblob(w[1 + BLOB_N + SET_N:-2])
         return p
 
 
@@ -285,6 +382,8 @@ def to_json(p: Progress, firmware: tuple[int, int] | None = None) -> str:
     }
     if p.settings is not None:
         d["settings"] = p.settings.to_dict()
+    if p.stats is not None:
+        d["stats"] = p.stats.to_dict()
     return json.dumps(d, indent=1) + "\n"
 
 
@@ -306,6 +405,8 @@ def from_json(text: str) -> Progress:
         p.last[i] = [e.get("last_recognise"), e.get("last_send")]
     if d.get("settings") is not None:
         p.settings = Settings.from_dict(d["settings"])
+    if d.get("stats") is not None:
+        p.stats = Stats.from_dict(d["stats"])
     p.check()
     return p
 
@@ -317,6 +418,8 @@ def summary(p: Progress) -> str:
     if p.settings is not None:
         t = p.settings.to_dict()
         s += f"; settings: hear {t['hear_wpm']}/{t['spacing_wpm']}, send {t['send_wpm']}, start page {t['start_page']}"
+    if p.stats is not None:
+        s += f"; stats: {sum(p.stats.v['asked'][i][d] for i in range(N) for d in (0, 1))} first asks"
     return s
 
 
@@ -336,6 +439,23 @@ def sample_v2() -> Progress:
     return p
 
 
+def sample_v3() -> Progress:
+    """The sample with settings and stats (format 3, firmware 0.10): the settings of sample_v2, and each open
+    character asked 4 + its index times to recognise (one wrong, one almost; K a lapse) and 3 times to send."""
+    p = sample_v2()
+    s = Stats()
+    for i in range(p.open):
+        a = 4 + i
+        s.v["asked"][i] = [a, 3]
+        s.v["wrong"][i] = [1, 0]
+        s.v["almost"][i] = [1, 0]
+        s.v["recent"][i] = [min(a, RECENT), 3]
+        s.v["recent_missed"][i] = [3, 0]
+    s.v["lapses"][0] = [1, 0]
+    p.stats = s
+    return p
+
+
 # shared with firmware/morse/tests/basic.txt: a fresh record's first and last chunk as firmware 0.7 sends them
 # (format 2, the default settings), the sample backup to load as 0.4-0.6 took it (format 1), and with settings
 VECTORS = {
@@ -343,4 +463,9 @@ VECTORS = {
     "prog_fresh_5": P.hexs(frames(Progress(settings=Settings()), P.T_PROG)[5]),
     **{f"prog_load_{i}": P.hexs(f) for i, f in enumerate(frames(sample()))},
     **{f"prog_v2_{i}": P.hexs(f) for i, f in enumerate(frames(sample_v2()))},
+    # 0.10: the same sample with its stats in format 3, to load (21 chunks); the device's answer to a PROG_REQ for
+    # format 3 once it has loaded it is the same chunks as T_PROG
+    **{f"prog_v3_{i}": P.hexs(f) for i, f in enumerate(frames(sample_v3()))},
+    **{f"prog_v3_out_{i}": P.hexs(f) for i, f in enumerate(frames(sample_v3(), P.T_PROG))},
+    "prog_v2_out_5": P.hexs(frames(sample_v2(), P.T_PROG)[5]),   # and to a PROG_REQ without 03: format 2, as before
 }
