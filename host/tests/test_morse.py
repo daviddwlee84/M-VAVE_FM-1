@@ -61,7 +61,7 @@ def test_host_answers_hello_and_types():
     for _ in range(3):
         host.pump(0.01)
     assert link.acked and host.connected
-    assert host.firmware == (0, 9)
+    assert host.firmware == (0, 10)
     assert host.transport == P.TR_USB
     assert typer.typed == "cq de fm1 "
     assert P.hello_ack() in link.sent
@@ -198,7 +198,7 @@ def test_backup_and_restore_against_the_simulator():
     host = Host(link)
     host.pump(0.05)
     assert host.can_backup()
-    assert host.backup(timeout=2) == G.Progress(settings=G.Settings())
+    assert host.backup(timeout=2) == G.Progress(settings=G.Settings(), stats=G.Stats())   # format 3 (0.10)
     assert host.restore(G.sample(), timeout=2, gap=0) == P.PD_LOADED
     assert link.progress == G.sample()
     assert host.backup(timeout=2) == G.sample()
@@ -207,6 +207,66 @@ def test_backup_and_restore_against_the_simulator():
     p.round = 9
     assert host.restore(p, timeout=2, gap=0) == P.PD_DECLINED
     assert link.progress.round == 7
+
+
+def test_stats_format_3():
+    p = G.sample_v3()
+    w = G.wire(p)
+    assert w[0] == 3 and len(w) == G.WIRE_N[3] == 1012
+    assert len(G.frames(p)) == G.FRAMES3 == 21
+    asm = G.Assembler()
+    got = None
+    for f in G.frames(p, P.T_PROG):
+        got = asm.feed(P.parse(f).payload)
+    assert got == p and got.stats.v["lapses"][0] == [1, 0]
+    assert G.wire(p, fmt=2) == G.wire(G.sample_v2())      # the same without the stats, for 0.7-0.9
+    # a format that does not fit the chunks it came in, and a count changing halfway, are refused
+    asm = G.Assembler()
+    f3 = G.frames(p, P.T_PROG)
+    with pytest.raises(G.ProgressError):
+        asm.feed(P.parse(f3[0]).payload)
+        asm.feed(P.parse(G.frames(G.sample_v2(), P.T_PROG)[1]).payload)
+    # stats the firmware would refuse
+    bad = G.sample_v3()
+    bad.stats.v["wrong"][2][0] = 99
+    with pytest.raises(G.ProgressError):
+        G.wire(bad)
+
+
+def test_stats_go_only_to_firmware_0_10():
+    p = G.sample_v3()
+    assert G.format_for(p, (0, 10)) == 3
+    assert G.format_for(p, (0, 9)) == 2
+    assert G.format_for(G.sample_v2(), (0, 10)) == 2
+    assert G.request_format((0, 10)) == 3 and G.request_format((0, 9)) is None
+    assert P.prog_req(3) == bytes.fromhex("F07D4D4F010403F7") and P.prog_req() == bytes.fromhex("F07D4D4F0104F7")
+
+
+def test_stats_in_the_file():
+    p = G.sample_v3()
+    text = G.to_json(p, (0, 10))
+    d = json.loads(text)
+    assert d["stats"]["keys"] == G.STAT_KEYS
+    assert d["stats"]["chars"]["K"] == {"recognise": [4, 1, 1, 1, 4, 3], "send": [3, 0, 0, 0, 3, 0]}
+    assert "X" not in d["stats"]["chars"]
+    assert G.from_json(text) == p
+    del d["stats"]
+    assert G.from_json(json.dumps(d)).stats is None
+    d["stats"] = {"keys": G.STAT_KEYS, "chars": {"K": {"recognise": [1, 5, 0, 0, 1, 0]}}}   # more wrong than asked
+    with pytest.raises(G.ProgressError):
+        G.from_json(json.dumps(d))
+    assert "first asks" in G.summary(p)
+
+
+def test_stats_backup_and_restore_against_the_simulator():
+    link = SimLink(lines=[], out=io.StringIO(), beat=0.01)
+    host = Host(link)
+    host.pump(0.05)
+    assert host.restore(G.sample_v3(), timeout=2, gap=0) == P.PD_LOADED
+    assert link.progress == G.sample_v3()
+    assert host.backup(timeout=2) == G.sample_v3()
+    host.firmware = (0, 9)                                # an older host's request: format 2, no stats
+    assert host.backup(timeout=2) == G.sample_v2()
 
 
 def test_transport_from_hello_and_heartbeat():

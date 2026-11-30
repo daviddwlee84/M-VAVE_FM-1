@@ -160,6 +160,8 @@ WPM 是每分鐘幾個字，以 PARIS 這個字（50 個單位）為準：**dit 
 檔案是 JSON，列出每個字兩個方向的盒號（0–5）和最後作答的回合，可以手改。0.7 起也包含設定（`settings`：速度、keyer、START PAGE 等，用名字寫，例如 `"start_page": "key"`），載入時一起還原，確認畫面會寫 `replaces the progress + settings`。FM-1 收到後先檢查 CRC 和內容是否合理，再顯示回合數、開放幾個字、答過幾題，按 `PLAY` 才載入。協定見 [`host/morse/PROTOCOL.md`](https://github.com/daviddwlee84/M-VAVE_FM-1/blob/main/host/morse/PROTOCOL.md) 的 Progress 一節。
 
 - **格式 1 和 2（0.7）**：線上的格式 2 在進度後面多 12 bytes 的設定，兩種都是 6 個 frame。0.7 送格式 2、兩種都收；格式 1 只換進度，設定不動。host 和網頁從 HELLO 看韌體版本，給 0.4–0.6 時自動送格式 1（只還原進度）。舊的 `version: 1` 檔案照樣能讀。網頁的程式碼用 node 跑過，產生的位元組和 host 的向量相同。
+- **格式 3（0.10）**：在設定後面再接 0.9 的[答題紀錄](#stats)（`ln_stats_blob`，738 bytes），共 1,012 bytes、21 個 frame。host 要在 `PROG_REQ` 帶一個 byte `03` 才會拿到格式 3；不帶的話照舊回格式 2（6 個 frame），所以舊的 host 和網頁不受影響。0.10 三種格式都收，frame 數要和格式對得上；格式 3 的確認畫面寫 `replaces progress, settings, stats`，按 `PLAY` 三樣一起換。收到沒有答題紀錄的備份時，機器上的答題紀錄留著。JSON 多一個 `stats`（每個字兩個方向的 asked、wrong、almost、lapses、recent、recent_missed，只列有資料的字），host 0.10.0、網頁、手機版 MORSE practice 都讀寫同一個格式；0.7–0.9 和舊 host 會略過它。模擬器測試把格式 3 的備份載入、重開機後再要一次，送出的 21 個 frame 和載入的一模一樣 `[模擬]`。
+- **手機上練（MORSE practice）**：fm1-morse 的 `web/learn/` 是可以安裝、離線用的網頁（PWA），在手機上跑 PRACTICE、LISTEN、KEY、CHART。出卡、判定、LISTEN 的內容都是韌體自己的 `learn.c`、`morse.c`、`content.c` 編成 WebAssembly；瀏覽器裡存的是和 `0xDA000` 一模一樣的 1,020-byte 紀錄。進度用上面這個 JSON 檔搬：手機存檔、用網頁或 `just morse-restore` 送進 FM-1，反過來也行。用 2026-11-28 full-flash 備份裡的 0.8 紀錄測過，產生的 JSON 和機器當時送出的備份相同。
 - **降版**：0.6 以前只認 `flags`（舊名 `mute`）0–3。START PAGE 不是 MENU 時裝回 0.6，整筆紀錄會被當成壞的而重設，進度也會不見。要降版先把 START PAGE 改回 MENU，或先備份。
 - **USB 或藍牙**：0.4 只能走 USB；0.5 也能走[藍牙](#bluetooth)，網頁會顯示走哪一條。網頁找機器時不看 port 名稱，而是看哪個 port 在送 HELLO，因為 macOS 會沿用這個 USB 裝置第一次接上時的名字（這台叫 `Felucca`）`[實機]`；藍牙的 port 叫 `FM-1 XXXX`。走藍牙時，網頁等備份回來的時間從 5 秒放寬到 15 秒。
 - **入口**：fm1-morse README 的最上面，以及 Hub 卡片：`fmhub.json` 的 `editor` 欄位（「a web editor for its sounds or settings」`[上游]`）2026-11-18 填了這個網址。
@@ -471,6 +473,7 @@ MORSE on the web 的 *Over Bluetooth, directly*（2026-11-18 加入，韌體 0.5
 | 版本 | 日期 | 要刷機 | 內容 |
 |---|---|---|---|
 | 韌體 0.1、host 0.1.0 | 2026-11-17 | 是（22:54 刷入，`c3b5cd6`） | 第一版：KEY、TYPE、PRACTICE、CHART、SETTINGS，兩種學習方式，Vail 格式的 MIDI，host 的 `type`／`send`／`listen`。原本規劃分成 0.1（核心）和 0.2（閃卡），因為一起做完、都還沒刷，合併成 0.1 |
+| 韌體 0.10、host 0.10.0 | 2026-11-30 | 是（還沒刷） | [備份格式 3](#backup)：答題紀錄也進備份，手機版 MORSE practice（fm1-morse `web/learn/`）和 FM-1 共用一份紀錄。`PROG_REQ` 帶 `03` 才送格式 3，舊 host 照舊拿格式 2。host：`Stats`、`request_format`，JSON 的 `stats` |
 | 韌體 0.9、host 0.9.0 | 2026-11-27 | 是（還沒刷） | [每個字的答題紀錄](#stats)：首次作答、答錯、ALMOST、lapse；CHART footer 顯示、`SEQ` 依錯誤率上色、難字有小點；難的卡排程當作低一到兩盒。紀錄格式版本 2（0.8 的紀錄自動帶過來；降回 0.8 會重設）。host 只改版本號 |
 | 韌體 0.8、host 0.8.0 | 2026-11-18 | 是（19:55 前後用 USB-MIDI 裝 release build `FM-1_41000800`，fm1-morse `8467a08`，release [v0.8](https://github.com/daviddwlee84/fm1-morse/releases/tag/v0.8)；本人試用「效果不錯」`[實機]`） | `SAVE` 鍵：設定立刻存，不用等最後一次改動後的 3 秒（實機回饋：在 SETTINGS 改完馬上關機，改動沒存到）；有還沒存的設定時，`SAVE` 燈亮、header 頁名後面多一個琥珀色 `*`，自動存或按 `SAVE` 後消失；沒東西要存時按 `SAVE` 顯示 `ALL SAVED`；CHART 編輯時 `SAVE` 和 `PLAY`／`REC` 一樣問 SAVE CHANGES? |
 | 韌體 0.7、host 0.7.0 | 2026-11-18 | 是（19:45 前後用 USB-MIDI 裝 release build，實機確認；release [v0.7](https://github.com/daviddwlee84/fm1-morse/releases/tag/v0.7)，`FM-1_41000700`，fm1-morse `52b048e`） | 開機頁：SETTINGS 加 **START PAGE**（MENU、PRACTICE、LISTEN、KEY、RHYTHM、TYPE、CHART），預設 MENU（0.6 以前直接進 PRACTICE）；存在設定的 `flags`（原本叫 `mute`）bit 2–4，紀錄格式不變。[備份格式 2](#backup)：進度後面接 12 bytes 的設定，JSON 的 `version` 2 多一個 `settings`，載入時設定一起還原；舊的格式 1 照樣能載入，給 0.6 以前的韌體時 host 和網頁自動退回格式 1。SETTINGS 只畫完整的列（第 14 列不會被頁尾切一半）。網頁：Hub 的 [Try 頁](#release)（fm1-emu 嵌入）和英文 [cheatsheet](https://daviddwlee84.github.io/fm1-morse/web/cheatsheet.html) |
@@ -517,7 +520,8 @@ MORSE on the web 的 *Over Bluetooth, directly*（2026-11-18 加入，韌體 0.5
 | 0.7 | 開機頁（START PAGE）、備份帶設定（格式 2）。2026-11-18 刷進實機 |
 | 0.8 | `SAVE` 鍵立刻存、沒存的設定有標示。2026-11-18 刷進實機 |
 | 0.9 | [每個字的答題紀錄](#stats)，難字提早複習。2026-11-27 做好，還沒刷 |
-| 之後 | 答題紀錄進 USB 備份（備份格式 3，frame 數會變）；PRACTICE 開始畫面列出最近常錯的字 |
+| 0.10 | 答題紀錄進備份（格式 3），配合手機版 MORSE practice。2026-11-30 做好，還沒刷 |
+| 之後 | PRACTICE 開始畫面列出最近常錯的字；手機版直接用 Web MIDI／藍牙跟 FM-1 同步（只有 Android Chrome） |
 | 之後 | 兩台 FM-1 互打：`ble_central`，一台掃描、選另一台、連上。等有第二台 |
 | 之後 | host 送日期，讓間隔複習改成天數；USB-C 直連（見[接口與連線](../hardware/io.md#two-units)） |
 

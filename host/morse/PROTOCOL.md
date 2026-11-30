@@ -67,7 +67,8 @@ settings, then a CRC-16/CCITT-FALSE (poly `1021`, init `FFFF`) of every byte bef
 | Format | Firmware | Bytes |
 |---|---|---|
 | `01` | 0.4-0.6 send and take it; 0.7 takes it (the progress alone, its settings left as they are) | 1 + 259 + 2 = 262 |
-| `02` | 0.7 sends it and takes it | 1 + 259 + 12 + 2 = 274 |
+| `02` | 0.7 sends it and takes it; 0.10 sends it to a PROG_REQ without a payload | 1 + 259 + 12 + 2 = 274 |
+| `03` | 0.10 sends it to a PROG_REQ with payload `03`, and takes it | 1 + 259 + 12 + 738 + 2 = 1012 |
 
 The settings in format 2, 12 bytes (`app.c` `set_blob`, its `set_t`): hearing WPM, spacing (Farnsworth) WPM, keyer
 (0 straight, 1 iambic A, 2 iambic B), paddles swapped, flags (bit 0 sound off, bit 1 Bluetooth off, bits 2-4 the
@@ -77,7 +78,16 @@ start page: 0 MENU, 1 PRACTICE, 2 LISTEN, 3 KEY, 4 RHYTHM, 5 TYPE, 6 CHART; bits
 `set_valid` would not keep. A host sends format 2 only to firmware 0.7 and later (from the HELLO), and format 1 to
 older firmware or for a file without settings.
 
-On the wire it is cut into chunks of 49 bytes: 6 frames in either format, each `<index> <count = 06>` and the chunk 7-bit packed (for
+The stats in format 3, 738 bytes (`learn.c` `ln_stats_blob`, `learn.h` `ln_stats_t`): for each of the 41
+characters and both directions (recognise, send) in turn, first asks answered (u16), of them wrong (u16), of them
+almost (u16), then lapses (u8), the recent window's asks (u8, 0..16) and misses (u8, a wrong 2, an almost 1); each
+table whole before the next. The device refuses stats its `ln_stats_valid` would not keep (wrong + almost over
+asked, lapses over wrong, the recent window out of range). A host asks for format 3 (`PROG_REQ` `03`) and sends it
+only to firmware 0.10 and later, and only for a progress with settings and stats; the file's `"stats"` is
+`{"keys": [asked, wrong, almost, lapses, recent, recent_missed], "chars": {"K": {"recognise": [...], "send": [...]}}}`,
+only the characters with something in them (fm1-morse `web/learn/progress.js` writes the same). Older readers skip it.
+
+On the wire it is cut into chunks of 49 bytes: 6 frames in formats 1 and 2, 21 in format 3, each `<index> <count = 06>` and the chunk 7-bit packed (for
 each 7 bytes, a byte of their high bits, bit j for byte j, then the 7 bytes' low 7 bits). The device sends one frame
 per main-loop pass; the host sends them about 30 ms apart. A load must come in order from index 0; a gap starts it
 over and is answered `02`.
@@ -98,13 +108,14 @@ The same bytes are in `host/morse/protocol.py` (`VECTORS`) and in
 
 | Name | Bytes |
 |---|---|
-| hello (firmware 0.8, USB) | `F0 7D 4D 4F 01 41 01 00 08 00 F7` |
+| hello (firmware 0.10, USB) | `F0 7D 4D 4F 01 41 01 00 0A 00 F7` |
 | hello_ack | `F0 7D 4D 4F 01 01 01 F7` |
 | char_k | `F0 7D 4D 4F 01 43 4B F7` |
 | text_cq | `F0 7D 4D 4F 01 02 43 51 F7` |
 | stop | `F0 7D 4D 4F 01 03 F7` |
 | prog_req | `F0 7D 4D 4F 01 04 F7` |
-| prog_fresh_0, prog_fresh_5, prog_load_0..5, prog_v2_0..5 | in `progress.py` `VECTORS`: a fresh record's first and last chunk as firmware 0.7 sends them (format 2), the sample backup loaded in format 1, and with settings in format 2 |
+| prog_req_3 | `F0 7D 4D 4F 01 04 03 F7` (firmware 0.10: format 3) |
+| prog_fresh_0, prog_fresh_5, prog_load_0..5, prog_v2_0..5, prog_v3_0..20, prog_v3_out_0..20, prog_v2_out_5 | in `progress.py` `VECTORS`: a fresh record's first and last chunk as firmware 0.7 sends them (format 2), the sample backup loaded in format 1, with settings in format 2, with stats in format 3 (in, and as 0.10 sends it back), and the last chunk 0.10 sends to a request without `03` |
 
 ## Versions
 
@@ -117,3 +128,6 @@ transport the host's HELLO_ACK came on. The transport byte of HELLO / HEARTBEAT 
 
 Firmware 0.7 adds no frame either: PROG and PROG_LOAD carry format 2 (the settings after the progress), and still
 take format 1 in.
+
+Firmware 0.10 adds no frame: PROG_REQ may carry one byte, the newest format the host takes (`03`: the stats too);
+without it the answer is format 2 as before.
